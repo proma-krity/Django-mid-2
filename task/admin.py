@@ -1,44 +1,37 @@
 from django.contrib import admin
-from django.db.models import Count
-from .models import Student, Instructor, Course, Enrollment
+from django.utils import timezone
+from .models import Employee, Task
 
-@admin.register(Student)
-class StudentAdmin(admin.ModelAdmin):
-    list_display = ("name", "email", "department", "enrollment_date")
+
+class TaskInline(admin.TabularInline):
+    """Show tasks inline in Employee detail view"""
+    model = Task
+    extra = 1
+    fields = ("title", "due_date", "status")
+    show_change_link = True
+
+
+@admin.register(Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = ("title", "employee", "status", "days_until_due")
+    search_fields = ("title",)              # search by title
+    list_filter = ("status",)               # filter by status
+    list_select_related = ("employee",)     # performance optimization
+
+    def days_until_due(self, obj):
+        """Calculated field"""
+        return (obj.due_date - timezone.localdate()).days
+    days_until_due.short_description = "Days Left"
+
+
+@admin.register(Employee)
+class EmployeeAdmin(admin.ModelAdmin):
+    list_display = ("name", "email", "department", "joining_date", "pending_count")
     search_fields = ("name", "email")
     list_filter = ("department",)
+    inlines = [TaskInline]
 
-class EnrollmentInline(admin.TabularInline):
-    model = Enrollment
-    extra = 1
-    autocomplete_fields = ("student",)
-    fields = ("student", "enrollment_date", "grade")
-
-@admin.register(Course)
-class CourseAdmin(admin.ModelAdmin):
-    list_display = ("course_code", "title", "instructor", "enrolled_count")
-    inlines = [EnrollmentInline]
-
-    def get_queryset(self, request):
-        qs = super().get_queryset(request)
-        return qs.annotate(_enrolled=Count("enrollments"))
-
-    def enrolled_count(self, obj):
-        return obj._enrolled
-
-@admin.register(Instructor)
-class InstructorAdmin(admin.ModelAdmin):
-    list_display = ("name", "email", "department", "hire_date", "courses_count")
-
-    def get_queryset(self, request):
-        qs = super().get_queryset(request)
-        return qs.annotate(_courses=Count("courses"))
-
-    def courses_count(self, obj):
-        return obj._courses
-
-@admin.register(Enrollment)
-class EnrollmentAdmin(admin.ModelAdmin):
-    list_display = ("student", "course", "enrollment_date", "grade")
-
-# Register your models here.
+    def pending_count(self, obj):
+        """Show count of pending tasks"""
+        return obj.tasks.filter(status=Task.Status.PENDING).count()
+    pending_count.short_description = "Pending Tasks"
